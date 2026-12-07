@@ -23,7 +23,8 @@ os.environ["PDF_READER_NOTES_FILE"] = os.path.join(TMP, "notes.md")
 os.environ["PDF_READER_CAPTURES_DIR"] = os.path.join(TMP, "captures")
 
 import app_config  # noqa: E402,F401  # 必须先于 fitz / PySide6：补 Windows 运行库搜索路径
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox  # noqa: E402
 
@@ -168,7 +169,56 @@ dlg4.run_selected(dlg4.list_widget.currentItem())
 settle()
 check("2.12 点击/选中第三条执行的是第三条", calls == ["甲", "乙", "丙"], f"calls={calls}")
 
-for d in (dlg, dlg2, dlg3, dlg4):
+print()
+print("=" * 78)
+print("3. 标签栏小按钮与点击面板外侧收起")
+print("=" * 78)
+check("3.1 命令按钮已加入界面且可见", win.btn_command.isVisible())
+check("3.2 按钮提示里有 Ctrl+P", "Ctrl+P" in win.btn_command.toolTip(),
+      win.btn_command.toolTip())
+
+
+def press_at(widget, global_pt):
+    ev = QMouseEvent(QEvent.MouseButtonPress, QPointF(1, 1), QPointF(global_pt),
+                     Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+    QApplication.sendEvent(widget, ev)
+
+
+dlg_out = R.CommandDialog(fake, win)
+dlg_out.setAttribute(Qt.WA_DontShowOnScreen, True)
+dlg_out.show()
+settle()
+check("3.3 显示时安装了应用级过滤器", dlg_out._app_filter)
+
+inside = dlg_out.mapToGlobal(dlg_out.rect().center())
+press_at(win, inside)
+settle()
+check("3.4 按在面板内部不会收起", dlg_out.isVisible())
+
+press_at(win, QPointF(-5000, -5000))
+settle()
+check("3.5 按在面板外侧会收起", not dlg_out.isVisible())
+check("3.6 收起后卸载了应用级过滤器", not dlg_out._app_filter)
+
+win.btn_command.click()
+settle()
+dialog = win._command_dialog
+check("3.7 点小按钮打开命令面板", dialog is not None and dialog.isVisible())
+if dialog is not None:
+    dialog.reject()
+    settle()
+    check("3.8 面板关闭后按钮仍可用", win.btn_command.isVisible())
+
+dlg_deact = R.CommandDialog(fake, win)
+dlg_deact.setAttribute(Qt.WA_DontShowOnScreen, True)
+dlg_deact.show()
+settle()
+QApplication.sendEvent(dlg_deact, QEvent(QEvent.WindowDeactivate))
+settle()
+check("3.9 切到其他程序（面板失活）也会收起", not dlg_deact.isVisible())
+check("3.10 失活收起后同样卸载过滤器", not dlg_deact._app_filter)
+
+for d in (dlg, dlg2, dlg3, dlg4, dlg_out):
     d.close()
 win.close()
 settle()

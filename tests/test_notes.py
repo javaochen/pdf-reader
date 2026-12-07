@@ -118,6 +118,7 @@ panel.insert_location_marker()
 body = panel.editor.toPlainText()
 check("3.4 行中间插入时标记自成一行（前置换行）",
       body.startswith("正文\n--- ") and "正文---" not in body, repr(body[:40]))
+panel.flush()   # 断掉本面板的防抖定时器，避免它稍后覆盖第 5 节的速记文件
 
 print()
 print("=" * 78)

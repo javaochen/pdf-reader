@@ -43,11 +43,13 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QHBoxLayout,
     QMainWindow,
     QMessageBox,
     QPushButton,
     QSplitter,
     QTabWidget,
+    QWidget,
 )
 
 
@@ -56,6 +58,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Python PDF Reader")
         self._apply_window_icon()
+        self._command_dialog = None
         self.resize(1280, 920)
 
         # 使窗口居中于可用屏幕区域内，避免被任务栏遮挡，顺便隐藏顶部框
@@ -112,7 +115,6 @@ class MainWindow(QMainWindow):
         self.btn_new_tab.setFixedWidth(28)
         self.btn_new_tab.setFocusPolicy(Qt.NoFocus)
         self.btn_new_tab.clicked.connect(self.new_tab_dialog)
-        self.tabs.setCornerWidget(self.btn_new_tab, Qt.TopRightCorner)
 
         self.viewer: PdfViewer = self._add_tab()
 
@@ -190,15 +192,22 @@ class MainWindow(QMainWindow):
         return matches[0].path
 
     def _build_ui(self):
-        self.btn_help = QPushButton("使用帮助")
-        self.btn_open = QPushButton("打开 PDF")
+        # 标签栏右上角的小按钮：命令面板 + 新建标签页。故意做小、不抢焦点，
+        # 阅读时用鼠标点一下就能打开，不必记 Ctrl+P。
         self.btn_command = QPushButton("命令")
-        self.btn_help.clicked.connect(self.show_help)
-        self.btn_open.clicked.connect(self.open_dialog)
-        self.btn_command.clicked.connect(self.open_command_dialog)
-        self.btn_help.setFocusPolicy(Qt.NoFocus)
-        self.btn_open.setFocusPolicy(Qt.NoFocus)
+        self.btn_command.setToolTip("打开命令面板（Ctrl+P）")
+        self.btn_command.setFixedSize(52, 24)
         self.btn_command.setFocusPolicy(Qt.NoFocus)
+        self.btn_command.clicked.connect(self.open_command_dialog)
+
+        corner = QWidget()
+        corner_row = QHBoxLayout(corner)
+        corner_row.setContentsMargins(0, 0, 2, 0)
+        corner_row.setSpacing(2)
+        corner_row.addWidget(self.btn_command)
+        corner_row.addWidget(self.btn_new_tab)
+        self.tabs.setCornerWidget(corner, Qt.TopRightCorner)
+
         self.setCentralWidget(self.splitter)
 
     # ---- 快捷键盘集中定义 ----
@@ -359,8 +368,19 @@ class MainWindow(QMainWindow):
         self.viewer._focus_crop_overlay()
 
     def open_command_dialog(self):
-        CommandDialog(self.get_command_actions(), self).exec()
-        self.restore_crop_focus()
+        """打开命令面板（非模态：父窗口仍能收到外侧点击，面板据此收起）。"""
+        if self._command_dialog is not None and self._command_dialog.isVisible():
+            self._command_dialog.raise_()
+            self._command_dialog.activateWindow()
+            self._command_dialog.input.setFocus()
+            return
+        dlg = CommandDialog(self.get_command_actions(), self)
+        self._command_dialog = dlg
+        dlg.finished.connect(lambda _code=0: self.restore_crop_focus())
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+        dlg.input.setFocus()
 
     def copy_current_path(self):
         if not self.viewer.current_path:

@@ -26,6 +26,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QDesktopServices, QFont, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -126,6 +127,8 @@ class HelpDialog(QDialog):
             "   - 再次打开同一文件会移动到最前\n"
             "   - 候选列表里按 Ctrl+Enter 或点「新标签打开」= 在新标签页打开\n"
             "4. 命令面板\n"
+            "   - Ctrl+P 或点标签栏右上角的「命令」小按钮打开\n"
+            "   - 输入关键字即时筛选；点面板外侧、或切到其他程序会自动收起\n"
             "5. 翻页\n"
             "6. 跳页\n"
             "7. 缩放 / 阅读姿态\n"
@@ -545,8 +548,29 @@ class CommandDialog(QDialog):
         self.input.installEventFilter(self)
         self.list_widget.itemClicked.connect(self.run_selected)
         self.list_widget.itemActivated.connect(self.run_selected)
+        self._app_filter = False
         self.apply_filter("")
         self.input.setFocus()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # 应用级过滤器：非模态时父窗口能收到外侧点击，这里据此收起面板
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+            self._app_filter = True
+
+    def hideEvent(self, event):
+        self._detach_app_filter()
+        super().hideEvent(event)
+
+    def _detach_app_filter(self):
+        if not self._app_filter:
+            return
+        self._app_filter = False
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
 
     @staticmethod
     def _search_text(action) -> str:
@@ -579,6 +603,17 @@ class CommandDialog(QDialog):
             self.hint.setText(f"0 / {len(self.actions)} 条命令")
 
     def eventFilter(self, obj, event):
+        # 切到其他程序 / 其他窗口导致面板失活 → 收起（obj is self 防止父窗口失活误触）
+        if obj is self and event.type() == QEvent.WindowDeactivate and self.isVisible():
+            self.reject()
+            return False
+        # 面板外侧按下 → 收起；消费该事件，避免同一次点击又触发下面的按钮/标签页
+        if event.type() == QEvent.MouseButtonPress and self.isVisible() \
+                and hasattr(event, "globalPosition"):
+            pos = event.globalPosition().toPoint()
+            if not self.frameGeometry().contains(pos):
+                self.reject()
+                return True
         # 输入框吃掉方向键/回车，面板的 keyPressEvent 收不到，这里先拦
         if obj is self.input and event.type() == QEvent.KeyPress:
             key = event.key()
